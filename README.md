@@ -9,7 +9,10 @@ A GitHub-hosted job discovery and application workspace for Pratik Davange.
 - Deduplication by source job ID and canonical URL.
 - DevOps / Cloud / SRE / Platform role filtering, India + international listings.
 - Browser dashboard with editable candidate skills, match scoring, saved jobs and application tracking.
-- Job-specific resume-tailoring brief generated from each job description.
+- Separate Resume Studio page with one-time master PDF upload to a private backend.
+- AI-assisted vacancy-specific resume content with PDF + DOCX generation.
+- Persistent SQLite application history on a mounted backend disk, with status updates and authenticated downloads.
+- Bearer-token protection for all private resume, document and history endpoints.
 - GitHub Pages deployment.
 
 ## Important boundaries
@@ -38,11 +41,26 @@ The candidate profile is stored in this browser's local storage. It is not uploa
 
 The starting profile uses broad role/skill preferences only. Verify every resume fact before using it. The candidate's current employer can remain in the factual work history but is excluded from target companies.
 
+## Resume Studio backend deployment
+
+The static GitHub Pages dashboard and the private API are separate services. The master resume is **not** stored in this public repository.
+
+1. In Render, create a new Blueprint deployment from this repository and select the `render.yaml` service.
+2. Render provisions the API container and a persistent disk at `/var/data`. The blueprint uses a paid Starter service and persistent disk; it is not a free always-on deployment.
+3. Set `API_TOKEN` to a long random secret (at least 32 random bytes) in the Render environment. Set `OPENAI_API_KEY` to your own API key there. Never commit either secret.
+4. Keep `OPENAI_MODEL` as `gpt-4o-mini` or change it to a model available to your API account. Confirm billing and model access.
+5. Once the service is live, open `resume-studio.html` from the GitHub Pages site, paste the API URL and `API_TOKEN`, and save them in your browser.
+6. Upload the master PDF once. Then enter a vacancy's company, title, URL and full job description to generate the tailored PDF/DOCX. The generated files and application history persist on the backend disk.
+
+The backend exposes `/health` for a basic public health check. All resume upload/status, tailoring, application history and generated-document endpoints require the bearer token. The browser stores the token in local storage, so only use a trusted personal device. Rotate the token if the browser is shared or compromised.
+
+The tailoring endpoint requires `OPENAI_API_KEY`; without it, resume upload and health checks can work but AI document generation returns a configuration error. Review every generated resume before use. Fit scores are heuristic AI estimates, not a hiring prediction. The API currently records documents prepared by this tool; it does not prove an application was submitted.
+
 ## Current limitations / next engineering stage
 
-- No persistent cross-device database or email notifications yet.
-- No LLM API is configured; the dashboard creates a factual tailoring brief, not a rewritten resume file.
-- No ATS form submission integration is enabled.
+- No automatic discovery-to-tailoring pipeline yet: full job descriptions must be supplied in Resume Studio.
+- No email notifications or multi-user account system yet.
+- No ATS form submission integration is enabled; all applications must be reviewed and submitted through the employer's permitted process.
 - GitHub Actions requires the repository workflow permission to commit refreshed job data.
 - For cloud persistence, AI resume generation and secure account integrations, add a backend (e.g. Render/Fly.io + managed PostgreSQL) and store secrets in platform secret storage.
 
