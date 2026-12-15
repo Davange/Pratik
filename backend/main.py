@@ -66,7 +66,7 @@ def init_db():
             location TEXT, job_url TEXT, job_description TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'prepared', notes TEXT DEFAULT '',
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            docx_path TEXT, pdf_path TEXT, fit_score INTEGER,
+            docx_path TEXT, pdf_path TEXT, fit_score INTEGER
             )""")
 init_db()
 
