@@ -10,7 +10,7 @@ A GitHub-hosted job discovery and application workspace for Pratik Davange.
 - DevOps / Cloud / SRE / Platform role filtering, India + international listings.
 - Browser dashboard with editable candidate skills, match scoring, saved jobs and application tracking.
 - Separate Resume Studio page with one-time master PDF upload to a private backend.
-- AI-assisted vacancy-specific resume content with PDF + DOCX generation.
+- Offline, deterministic resume matching and PDF + DOCX generation (no OpenAI key or paid AI API).
 - Persistent SQLite application history on a mounted backend disk, with status updates and authenticated downloads.
 - Bearer-token protection for all private resume, document and history endpoints.
 - GitHub Pages deployment.
@@ -54,15 +54,15 @@ The static GitHub Pages dashboard publishes only `index.html`, `resume-studio.ht
 
 The backend exposes `/health` for a basic public health check. All resume upload/status, tailoring, application history and generated-document endpoints require the bearer token. The browser stores the token in local storage, so only use a trusted personal device. Rotate the token if the browser is shared or compromised.
 
-The tailoring endpoint requires `OPENAI_API_KEY`; without it, resume upload and health checks can work but AI document generation returns a configuration error. Review every generated resume before use. Fit scores are heuristic AI estimates, not a hiring prediction. The API currently records documents prepared by this tool; it does not prove an application was submitted.
+Resume tailoring runs locally in the backend using deterministic keyword matching and source-text selection. It does not call an external AI provider. Because it is deliberately non-generative, wording improvements are limited and the output must be checked for formatting and relevance. Review every generated resume before use. Fit scores are heuristic AI estimates, not a hiring prediction. The API currently records documents prepared by this tool; it does not prove an application was submitted.
 
 ## Current limitations / next engineering stage
 
-- No automatic discovery-to-tailoring pipeline yet: full job descriptions must be supplied in Resume Studio.
+- The current tailoring engine is deterministic rather than generative; a human should check its output.
 - No email notifications or multi-user account system yet.
 - No ATS form submission integration is enabled; all applications must be reviewed and submitted through the employer's permitted process.
 - GitHub Actions requires the repository workflow permission to commit refreshed job data.
-- For cloud persistence, AI resume generation and secure account integrations, add a backend (e.g. Render/Fly.io + managed PostgreSQL) and store secrets in platform secret storage.
+- For cloud persistence, offline resume generation and secure account integrations, add a backend (e.g. Render/Fly.io + managed PostgreSQL) and store secrets in platform secret storage.
 
 ## License
 
