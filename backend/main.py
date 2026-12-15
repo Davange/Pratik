@@ -175,7 +175,7 @@ Job description:
 def clean(s: Any) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip()
 
-def make_docx(data: dict, path: Path):
+def make_docx(data: dict, path: Path, contacts: list[str]):
     doc = Document()
     section = doc.sections[0]
     section.top_margin = Inches(.55); section.bottom_margin = Inches(.55)
@@ -185,10 +185,8 @@ def make_docx(data: dict, path: Path):
     r = p.add_run("PRATIK GOPAL DAVANGE"); r.bold = True; r.font.size = Pt(16)
     p = doc.add_paragraph(); p.alignment = 1
     p.add_run(clean(data.get("headline"))).bold = True
-    p = doc.add_paragraph(); p.alignment = 1
-    p.add_run("Pune, Maharashtra, India | +91-7558316408 | pratikdavange2002@gmail.com")
-    p = doc.add_paragraph(); p.alignment = 1
-    p.add_run("LinkedIn: linkedin.com/in/pratik-davange-57667a22a/ | GitHub: github.com/Davange/Davange-runbook-verifier")
+    for line in contacts:
+        p = doc.add_paragraph(); p.alignment = 1; p.add_run(line)
     def heading(label):
         p = doc.add_paragraph(); p.paragraph_format.space_before = Pt(5); p.paragraph_format.space_after = Pt(2)
         r = p.add_run(label.upper()); r.bold = True; r.font.size = Pt(10)
@@ -214,15 +212,15 @@ def make_docx(data: dict, path: Path):
     heading("Education"); doc.add_paragraph(clean(data.get("education")))
     doc.save(path)
 
-def make_pdf(data: dict, path: Path):
+def make_pdf(data: dict, path: Path, contacts: list[str]):
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(name="Name", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=15, leading=17, alignment=TA_CENTER, spaceAfter=2))
     styles.add(ParagraphStyle(name="Sub", parent=styles["Normal"], fontSize=8, leading=10, alignment=TA_CENTER, spaceAfter=3))
     styles.add(ParagraphStyle(name="SectionX", parent=styles["Heading2"], fontSize=9, leading=11, textColor=colors.HexColor("#18324a"), spaceBefore=6, spaceAfter=2))
     styles.add(ParagraphStyle(name="BodyX", parent=styles["BodyText"], fontSize=8, leading=10, spaceAfter=2))
-    story = [Paragraph("PRATIK GOPAL DAVANGE", styles["Name"]), Paragraph(clean(data.get("headline")), styles["Sub"]),
-      Paragraph("Pune, Maharashtra, India | +91-7558316408 | pratikdavange2002@gmail.com", styles["Sub"]),
-      Paragraph("LinkedIn: linkedin.com/in/pratik-davange-57667a22a/ | GitHub: github.com/Davange/Davange-runbook-verifier", styles["Sub"])]
+    story = [Paragraph("PRATIK GOPAL DAVANGE", styles["Name"]), Paragraph(clean(data.get("headline")), styles["Sub"])]
+    for line in contacts:
+        story.append(Paragraph(clean(line).replace("&","&amp;").replace("<","&lt;").replace(">","&gt;"), styles["Sub"]))
     def para(s): return Paragraph(clean(s).replace("&","&amp;").replace("<","&lt;").replace(">","&gt;"), styles["BodyX"])
     def section(title): story.append(Paragraph(title.upper(), styles["SectionX"]))
     def bullets(items):
@@ -254,7 +252,8 @@ def tailor(job: TailorRequest, _auth=Depends(require_token)):
     stem = re.sub(r"[^a-zA-Z0-9_-]+", "-", f"{job.company}-{job.title}").strip("-")[:70]
     docx_path = OUTPUT_DIR / f"{stem}-{app_id[:8]}.docx"
     pdf_path = OUTPUT_DIR / f"{stem}-{app_id[:8]}.pdf"
-    make_docx(data, docx_path); make_pdf(data, pdf_path)
+    contacts = [clean(line) for line in resume["extracted_text"].splitlines()[:12] if re.search(r"@|linkedin\\.com|github\\.com|\\+?\\d[\\d\\s().-]{8,}\\d", line, re.I)][:2]
+    make_docx(data, docx_path, contacts); make_pdf(data, pdf_path, contacts)
     now = datetime.now(timezone.utc).isoformat()
     with db() as con:
         con.execute("""INSERT OR IGNORE INTO applications
