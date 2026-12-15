@@ -1,0 +1,33 @@
+name: Daily job discovery
+
+on:
+  schedule:
+    - cron: "0 7 * * *" # 12:30 PM Asia/Kolkata
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-job-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Discover jobs
+        run: python scripts/discover.py
+      - name: Commit refreshed job feed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/jobs.json
+          git diff --cached --quiet || git commit -m "chore: refresh daily job feed"
+          git push
