@@ -1,0 +1,5 @@
+data_private/
+*.pdf
+*.docx
+.env
+__pycache__/
