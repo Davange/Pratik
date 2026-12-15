@@ -13,6 +13,8 @@ services:
     envVars:
       - key: DATA_DIR
         value: /var/data
+      - key: API_TOKEN
+        sync: false
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL
