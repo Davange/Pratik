@@ -12,7 +12,6 @@ from fastapi import FastAPI, File, HTTPException, UploadFile, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from openai import OpenAI
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 from docx import Document
@@ -125,52 +124,103 @@ def resume_status(_auth=Depends(require_token)):
         return {"uploaded": False}
     return {"uploaded": True, "filename": item["filename"], "uploaded_at": item["uploaded_at"]}
 
-def call_ai(source: str, job: TailorRequest) -> dict[str, Any]:
-    key = os.getenv("OPENAI_API_KEY")
-    if not key:
-        raise HTTPException(503, "AI tailoring is not configured. Add OPENAI_API_KEY to the backend environment.")
-    client = OpenAI(api_key=key)
-    prompt = f"""Create a truthful, ATS-readable tailored resume for this candidate.
-Use ONLY facts supported by the source resume. Never invent employers, dates, degrees,
-certifications, tools, metrics, achievements, responsibilities or project outcomes.
-You may reorder, select and rephrase supported facts to align with the vacancy.
-If a requirement is not supported, omit it; do not claim it. Preserve exact employment
-dates and certification completion wording. Keep employer history intact. Do not hide
-or alter the candidate's actual employer. Return JSON only with keys:
-headline (string), summary (string), skills (array of strings), experience
-(array of objects with role, employer, location_dates, bullets array), projects
-(array of objects with name, stack, bullets array), certifications (array of strings),
-education (string), fit_score (integer 0-100), matched_requirements (array of strings),
-gaps (array of strings). Keep resume concise (max 2 pages worth of content).
-Candidate source resume:
-{source}
+def section_text(source: str, headings: set[str]) -> str:
+    lines = source.splitlines()
+    active = False
+    collected = []
+    known = {"summary", "professional summary", "profile", "skills", "technical skills",
+             "core skills", "professional experience", "experience", "work experience",
+             "projects", "personal projects", "certifications", "education"}
+    for raw in lines:
+        line = raw.strip()
+        normalized = re.sub(r"[^a-z ]", "", line.lower()).strip()
+        is_heading = normalized in known or (len(line) < 45 and line.isupper() and len(line.split()) <= 5)
+        if is_heading:
+            active = normalized in headings
+            continue
+        if active and line:
+            collected.append(line)
+    return "\n".join(collected).strip()
 
-Target vacancy:
-Company: {job.company}
-Role: {job.title}
-Location: {job.location}
-Job URL: {job.job_url}
-Job description:
-{job.job_description}
-"""
-    try:
-        response = client.chat.completions.create(
-            model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-            response_format={"type": "json_object"},
-            temperature=0.1,
-            messages=[
-                {"role": "system", "content": "You are a careful resume editor. Truthfulness and source fidelity override keyword matching."},
-                {"role": "user", "content": prompt},
-            ],
-        )
-        data = json.loads(response.choices[0].message.content or "{}")
-    except Exception as exc:
-        raise HTTPException(502, f"Resume tailoring failed: {type(exc).__name__}") from exc
-    required = {"headline", "summary", "skills", "experience", "projects", "certifications", "education", "fit_score", "matched_requirements", "gaps"}
-    if not required.issubset(data):
-        raise HTTPException(502, "The AI response was incomplete. Please retry.")
-    data["fit_score"] = max(0, min(100, int(data["fit_score"])))
-    return data
+
+def ranked_lines(text: str, job_terms: set[str], limit: int = 8) -> list[str]:
+    lines = [clean(x).lstrip("•-*▪ ").strip() for x in text.splitlines()]
+    lines = [x for x in lines if len(x) >= 18]
+    scored = []
+    for index, line in enumerate(lines):
+        words = set(re.findall(r"[a-zA-Z0-9+#.]+", line.lower()))
+        score = len(words & job_terms)
+        scored.append((score, -index, line))
+    selected = sorted(scored, reverse=True)[:limit]
+    return [line for _, _, line in sorted(selected, key=lambda item: -item[1])]
+
+
+def call_ai(source: str, job: TailorRequest) -> dict[str, Any]:
+    """Offline, deterministic tailoring. It only selects/reorders text already in the resume."""
+    terms = set(re.findall(r"[a-zA-Z0-9+#.]{2,}", job.job_description.lower()))
+    terms.update(re.findall(r"[a-zA-Z0-9+#.]{2,}", job.title.lower()))
+    aliases = {
+        "aws": ["aws", "amazon web services"], "azure": ["azure", "microsoft azure"],
+        "terraform": ["terraform"], "jenkins": ["jenkins"], "kubernetes": ["kubernetes", "k8s"],
+        "docker": ["docker"], "ansible": ["ansible"], "helm": ["helm"],
+        "linux": ["linux", "rhel"], "python": ["python"], "bash": ["bash", "shell scripting"],
+        "github actions": ["github actions"], "azure devops": ["azure devops", "ado"],
+        "prometheus": ["prometheus"], "grafana": ["grafana"], "splunk": ["splunk"],
+        "cyberark": ["cyberark"], "git": ["git", "github", "gitlab"],
+        "ci/cd": ["ci/cd", "continuous integration", "continuous delivery"],
+        "openshift": ["openshift"], " eks": ["eks"], "aks": ["aks"],
+        "appdynamics": ["appdynamics"], "elasticsearch": ["elasticsearch", "elk"],
+        "sonarqube": ["sonarqube"], "trivy": ["trivy"], "snyk": ["snyk"],
+        "sql": ["sql"], "networking": ["networking", "vpc", "route 53"]
+    }
+    lower = source.lower()
+    skills = []
+    for label, variants in aliases.items():
+        if any(v in lower for v in variants):
+            skills.append(label.strip())
+    matched = [s for s in skills if s.lower() in terms or any(v in job.job_description.lower() for v in aliases[s.strip()])]
+    # Preserve the source's own section structure; no skill or achievement is invented.
+    skill_section = section_text(source, {"skills", "technical skills", "core skills"})
+    if skill_section:
+        skills = [clean(x).lstrip("•-*▪ ") for x in skill_section.splitlines() if clean(x)]
+    experience_text = section_text(source, {"professional experience", "experience", "work experience"})
+    project_text = section_text(source, {"projects", "personal projects"})
+    summary_text = section_text(source, {"summary", "professional summary", "profile"})
+    cert_text = section_text(source, {"certifications"})
+    education_text = section_text(source, {"education"})
+    exp_lines = ranked_lines(experience_text or source, terms, 12)
+    project_lines = ranked_lines(project_text, terms, 6) if project_text else []
+    if not summary_text:
+        summary_candidates = ranked_lines(source, terms, 3)
+        summary_text = " ".join(summary_candidates[:2])
+    experience = []
+    if exp_lines:
+        experience = [{"role": "Experience details (source resume)", "employer": "",
+                       "location_dates": "", "bullets": exp_lines}]
+    projects = []
+    if project_lines:
+        projects = [{"name": "Projects (source resume)", "stack": "",
+                     "bullets": project_lines}]
+    certs = [clean(x).lstrip("•-*▪ ") for x in cert_text.splitlines() if clean(x)]
+    education = education_text or "See education section in the master resume."
+    relevant_skills = [s for s in skills if any(v in job.job_description.lower() for v in aliases.get(s.strip(), [s.lower()]))]
+    if not relevant_skills:
+        relevant_skills = skills[:]
+    fit = round(100 * len(matched) / max(1, len(set(re.findall(r"[a-zA-Z0-9+#.]{2,}", job.job_description.lower())) & set(aliases.keys()))))
+    fit = max(0, min(100, fit))
+    gaps = [term for term in sorted(terms) if term in {"terraform", "kubernetes", "aws", "azure", "jenkins", "ansible", "docker"} and term not in lower]
+    return {
+        "headline": job.title,
+        "summary": summary_text,
+        "skills": relevant_skills,
+        "experience": experience,
+        "projects": projects,
+        "certifications": certs,
+        "education": education,
+        "fit_score": fit,
+        "matched_requirements": matched,
+        "gaps": gaps
+    }
 
 def clean(s: Any) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip()
