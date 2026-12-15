@@ -67,7 +67,7 @@ def init_db():
             status TEXT NOT NULL DEFAULT 'prepared', notes TEXT DEFAULT '',
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
             docx_path TEXT, pdf_path TEXT, fit_score INTEGER,
-            UNIQUE(company,title,job_url))""")
+            )""")
 init_db()
 
 class TailorRequest(BaseModel):
@@ -85,7 +85,7 @@ ALLOWED_STATUSES = {"prepared", "to_review", "applied", "assessment", "interview
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "resume_uploaded": get_resume() is not None}
+    return {"status": "ok"}
 
 def get_resume():
     with db() as con:
