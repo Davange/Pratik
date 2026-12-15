@@ -1,13 +1,15 @@
 import json
 import os
 import re
+import secrets
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from openai import OpenAI
@@ -31,6 +33,13 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "applications.sqlite3"
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 ALLOWED_TYPES = {"application/pdf"}
+
+bearer = HTTPBearer(auto_error=False)
+
+async def require_token(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    expected = os.getenv("API_TOKEN", "")
+    if not expected or credentials is None or not secrets.compare_digest(credentials.credentials, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized. Configure and provide your private API token.")
 
 app = FastAPI(title="Pratik Job Assistant API", version="0.1.0")
 app.add_middleware(
@@ -84,7 +93,7 @@ def get_resume():
     return dict(row) if row else None
 
 @app.post("/api/resume")
-async def upload_resume(file: UploadFile = File(...)):
+async def upload_resume(file: UploadFile = File(...), _auth=Depends(require_token)):
     if file.content_type not in ALLOWED_TYPES or not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(415, "Upload the master resume as a PDF.")
     payload = await file.read(MAX_UPLOAD_BYTES + 1)
@@ -110,7 +119,7 @@ async def upload_resume(file: UploadFile = File(...)):
     return {"ok": True, "filename": file.filename, "characters_extracted": len(text), "uploaded_at": now}
 
 @app.get("/api/resume")
-def resume_status():
+def resume_status(_auth=Depends(require_token)):
     item = get_resume()
     if not item:
         return {"uploaded": False}
@@ -234,7 +243,7 @@ def make_pdf(data: dict, path: Path):
     SimpleDocTemplate(str(path), pagesize=A4, rightMargin=14*mm, leftMargin=14*mm, topMargin=10*mm, bottomMargin=10*mm).build(story)
 
 @app.post("/api/tailor")
-def tailor(job: TailorRequest):
+def tailor(job: TailorRequest, _auth=Depends(require_token)):
     resume = get_resume()
     if not resume:
         raise HTTPException(400, "Upload your master resume first.")
@@ -258,14 +267,14 @@ def tailor(job: TailorRequest):
       "status":"prepared","warning":"Review every claim and the final document before submitting an application."}
 
 @app.get("/api/applications")
-def list_applications():
+def list_applications(_auth=Depends(require_token)):
     with db() as con:
         rows = con.execute("""SELECT id,company,title,location,job_url,status,notes,created_at,updated_at,fit_score
         FROM applications ORDER BY created_at DESC""").fetchall()
     return [dict(r) for r in rows]
 
 @app.patch("/api/applications/{app_id}")
-def update_application(app_id: str, body: StatusRequest):
+def update_application(app_id: str, body: StatusRequest, _auth=Depends(require_token)):
     if body.status not in ALLOWED_STATUSES:
         raise HTTPException(400, f"Status must be one of: {', '.join(sorted(ALLOWED_STATUSES))}")
     with db() as con:
@@ -275,7 +284,7 @@ def update_application(app_id: str, body: StatusRequest):
     return {"ok":True,"id":app_id,"status":body.status}
 
 @app.get("/api/applications/{app_id}/{kind}")
-def download_application(app_id: str, kind: str):
+def download_application(app_id: str, kind: str, _auth=Depends(require_token)):
     if kind not in {"pdf","docx"}: raise HTTPException(404,"Not found.")
     with db() as con:
         row = con.execute(f"SELECT {kind}_path FROM applications WHERE id=?",(app_id,)).fetchone()
