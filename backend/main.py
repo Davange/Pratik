@@ -252,7 +252,7 @@ def tailor(job: TailorRequest, _auth=Depends(require_token)):
     stem = re.sub(r"[^a-zA-Z0-9_-]+", "-", f"{job.company}-{job.title}").strip("-")[:70]
     docx_path = OUTPUT_DIR / f"{stem}-{app_id[:8]}.docx"
     pdf_path = OUTPUT_DIR / f"{stem}-{app_id[:8]}.pdf"
-    contacts = [clean(line) for line in resume["extracted_text"].splitlines()[:12] if re.search(r"@|linkedin\\.com|github\\.com|\\+?\\d[\\d\\s().-]{8,}\\d", line, re.I)][:2]
+    contacts = [clean(line) for line in resume["extracted_text"].splitlines()[:12] if re.search(r"@|linkedin\.com|github\.com|\+?\d[\d\s().-]{8,}\d", line, re.I)][:2]
     make_docx(data, docx_path, contacts); make_pdf(data, pdf_path, contacts)
     now = datetime.now(timezone.utc).isoformat()
     with db() as con:
